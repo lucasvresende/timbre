@@ -2,6 +2,75 @@ use super::*;
 const MINT: u32 = 0x67e2be;
 const DIM: u32 = 0xa1aabb;
 const PANEL: u32 = 0x1c222d;
+const BAR_HEIGHT: f32 = 40.;
+
+fn title_bar(maximized: bool) -> Div {
+    let control = |id: &'static str, symbol: &'static str| {
+        div()
+            .id(id)
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(rgb(0x2a3240))
+            .cursor_pointer()
+            .hover(move |d| d.bg(rgb(if id == "close" { 0xb43844 } else { 0x414c60 })))
+            .child(symbol)
+    };
+    row()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(BAR_HEIGHT))
+        .bg(rgb(PANEL))
+        .pl_5()
+        .pr_3()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .flex()
+                .items_center()
+                .text_sm()
+                .child("Timbre")
+                .on_mouse_down(MouseButton::Left, |e, w, _| {
+                    if e.click_count == 2 {
+                        w.zoom_window()
+                    } else {
+                        w.start_window_move()
+                    }
+                }),
+        )
+        .child(control("minimize", "−").on_click(|_, w, _| w.minimize_window()))
+        .child(
+            control("maximize", if maximized { "❐" } else { "□" })
+                .on_click(|_, w, _| w.zoom_window()),
+        )
+        .child(control("close", "×").on_click(|_, w, _| w.remove_window()))
+}
+
+fn resize_edge(p: Point<Pixels>, size: Size<Pixels>) -> Option<ResizeEdge> {
+    use ResizeEdge::*;
+    let x = p.x < px(5.);
+    let right = p.x > size.width - px(5.);
+    let top = p.y < px(5.);
+    let bottom = p.y > size.height - px(5.);
+    match (x, right, top, bottom) {
+        (true, _, true, _) => Some(TopLeft),
+        (_, true, true, _) => Some(TopRight),
+        (true, _, _, true) => Some(BottomLeft),
+        (_, true, _, true) => Some(BottomRight),
+        (true, _, _, _) => Some(Left),
+        (_, true, _, _) => Some(Right),
+        (_, _, true, _) => Some(Top),
+        (_, _, _, true) => Some(Bottom),
+        _ => None,
+    }
+}
+
 fn time(sec: f64) -> String {
     let ms = (sec * 1000.).round() as u64;
     format!("{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000)
@@ -268,12 +337,12 @@ impl Player {
                 )
             })
     }
-    fn popup(&self, cx: &Context<Self>) -> Stateful<Div> {
+    fn popup(&self, bar: f32, cx: &Context<Self>) -> Stateful<Div> {
         let mut d =
             div()
                 .id("popup")
                 .absolute()
-                .top(px(56.))
+                .top(px(56. + bar))
                 .right(px(20.))
                 .w(px(300.))
                 .max_h(px(310.))
@@ -350,7 +419,11 @@ impl Render for Player {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = w.viewport_size();
         let dims = (f32::from(size.width), f32::from(size.height));
-        if dims != (self.s.width, self.s.height) {
+        let client =
+            matches!(w.window_decorations(), Decorations::Client { .. }) && !w.is_fullscreen();
+        let bar = if client { BAR_HEIGHT } else { 0. };
+        let maximized = w.is_maximized();
+        if !maximized && !w.is_fullscreen() && dims != (self.s.width, self.s.height) {
             (self.s.width, self.s.height) = dims;
             self.dirty = true
         }
@@ -367,6 +440,15 @@ impl Render for Player {
             .flex()
             .flex_col()
             .p_5()
+            .pt(px(20. + bar))
+            .when(client, |d| d.child(title_bar(maximized)))
+            .when(client && !maximized, |d| {
+                d.on_mouse_down(MouseButton::Left, move |e, w, _| {
+                    if let Some(edge) = resize_edge(e.position, size) {
+                        w.start_window_resize(edge)
+                    }
+                })
+            })
             .gap_3()
             .bg(rgb(0x141923))
             .text_color(rgb(0xf1f4fc))
@@ -406,13 +488,6 @@ impl Render for Player {
                     .child(
                         div()
                             .flex_1()
-                            .on_mouse_down(MouseButton::Left, |e, w, _| {
-                                if e.click_count == 2 {
-                                    w.zoom_window()
-                                } else {
-                                    w.start_window_move()
-                                }
-                            })
                             .overflow_hidden()
                             .child(
                                 div()
@@ -433,36 +508,7 @@ impl Render for Player {
                                 self.panel == 1,
                                 cx,
                             ))
-                            .child(button("Settings", "Settings", self.panel == 2, cx))
-                            .when(
-                                matches!(w.window_decorations(), Decorations::Client { .. }),
-                                |d| {
-                                    d.child(
-                                        div()
-                                            .id("minimize")
-                                            .cursor_pointer()
-                                            .p_2()
-                                            .child("−")
-                                            .on_click(|_, w, _| w.minimize_window()),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("maximize")
-                                            .cursor_pointer()
-                                            .p_2()
-                                            .child("□")
-                                            .on_click(|_, w, _| w.zoom_window()),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("close")
-                                            .cursor_pointer()
-                                            .p_2()
-                                            .child("×")
-                                            .on_click(|_, w, _| w.remove_window()),
-                                    )
-                                },
-                            ),
+                            .child(button("Settings", "Settings", self.panel == 2, cx)),
                     ),
             )
             .child(
@@ -545,6 +591,6 @@ impl Render for Player {
                             .child(button("Louder", "+", false, cx)),
                     ),
             )
-            .when(self.panel != 0, |d| d.child(self.popup(cx)))
+            .when(self.panel != 0, |d| d.child(self.popup(bar, cx)))
     }
 }

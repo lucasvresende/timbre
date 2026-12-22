@@ -480,6 +480,9 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // GNOME Wayland leaves the title bar and resize handles to the client.
+                window_decorations: (cx.compositor_name() == "Wayland")
+                    .then_some(WindowDecorations::Client),
                 window_min_size: Some(size(px(720.), px(400.))),
                 app_id: Some("timbre".into()),
                 titlebar: Some(TitlebarOptions {
