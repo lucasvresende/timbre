@@ -1,0 +1,6 @@
+[package]
+name = "xattr"
+version = "0.2.3"
+edition = "2024"
+[dependencies]
+current = { package = "xattr", version = "1.6" }
